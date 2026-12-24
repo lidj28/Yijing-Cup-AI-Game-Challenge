@@ -1,0 +1,7 @@
+*.py text eol=lf
+*.md text eol=lf
+*.sha256 text eol=lf
+*.jsonl text eol=lf
+*.gz -text
+*.zip -text
+release/cpu_agent/** -text
