@@ -1,5 +1,6 @@
 """Exercise the same long-running HTTP entry point used on Delta, on localhost."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from test_player import ROOT
+from test_player import CLOSE, PROTOCOL, ROOT, rows
 
 sys.path.insert(0, str(ROOT / "tools"))
 
@@ -104,3 +105,17 @@ class SoakTest(unittest.TestCase):
             self.assertEqual(failure["status"], "failed")
             self.assertNotIn("matched", failure)
             self.assertNotIn(temp, json.dumps(failure))
+
+    def test_online_reply_excludes_usage_even_if_a_sandbox_sets_api_env(self):
+        from build import build
+        from check_pack import unpack
+        from soak import service, request
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            build(folder)
+            with unpack(folder) as (root, _), patch.dict(os.environ, {"OPENMD_RESOURCE_GROUP": "api"}):
+                with service(root / "cpu_agent", root / "app.log") as port:
+                    for item in rows():
+                        data, _ = request(port, item["request"])
+                        self.assertEqual(data, {"protocol": PROTOCOL, "batch": item["response"]})
+                    self.assertEqual(request(port, CLOSE)[0], {"protocol": PROTOCOL, "batch": None})

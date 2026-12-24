@@ -1,5 +1,37 @@
 # 本地验证的复现步骤
 
+## 九场景版本
+
+先按根目录说明完成固定参考版的 CPU 包构建和 `tools/check_pack.py` 检查。下面使用同一压缩包和[12 月 24 日官方版本](https://github.com/yijingbei/demo-of-Yijingbei-Competition-/tree/7151075cd61d047b7a528d47d562cb4dd841d527)独立验证。请在根目录 PowerShell 运行。首次签出新版时使用以下命令，已有该版本时跳过克隆步骤。
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+$latest = ".runtime/official-7151075"
+git clone https://github.com/yijingbei/demo-of-Yijingbei-Competition-.git $latest
+git -C $latest checkout --detach 7151075cd61d047b7a528d47d562cb4dd841d527
+& $py -X utf8 -B "$latest/check_environment.py"
+```
+
+先做 9 场限步联调，再分两组跑完整对局。每次评测都使用新的输出目录，每步完成后先检查状态。完整对局耗时可能很长，默认串行执行。若已在同一机器完成过一轮，可使用独立数据目录并同步设置报告命令的 `--data` 和 `--output`。
+
+```powershell
+& $py -X utf8 -B tools/bench.py --official $latest --mode http --max-ticks 60 --seed 2026122902 --output .runtime/nine-smoke
+& $py -X utf8 -B tools/bench.py --official $latest --mode http --scenario IE-02-DUAL-THREAT IE-03-SURFACE-RAID IE-S1-FEINT --seed 2026122401 2026122402 --output .runtime/nine-added/holdout
+& $py -X utf8 -B tools/bench.py --official $latest --mode http --scenario IE-01-SINGLE-TARGET IE-05-MULTI-AXIS IE-13-DEEP-STRIKE IE-S2-LURE IE-S10-TWO-AXIS IE-15-BUOY-IDENTIFICATION --seed 2026122401 2026122402 --output .runtime/nine-returning/holdout
+& $py -X utf8 -B tools/suite_report.py
+```
+
+只查看中间进度时，在最后一条命令末尾添加 `--partial`。完成后检查 `results/suite-9.md` 和 `results/suite-9.csv`。若遇到超时，按下文中断补测步骤操作，保留相同的 `--official $latest`，并让各组的 `holdout-retry-01` 与本组 `holdout` 同级。原始超时计零，禁止重复已完成的组合。
+
+完整对局结束后可进入 Linux 在相同工作目录运行以下命令。每组使用一个服务进程，完成后重新运行 `tools/suite_report.py` 汇总。回放文件只用于本地验证。
+
+```sh
+python3 -E -S -B tools/http_replay.py --cpus 2 --data .runtime/nine-added --output results/nine-added-http.json
+python3 -E -S -B tools/http_replay.py --cpus 2 --data .runtime/nine-returning --output results/nine-returning-http.json
+```
+
+## 六场景版本
+
 在项目根目录进入已安装官方依赖的 Python 3.11 环境。先运行根目录说明中的单元测试并生成发布包。以下命令使用一个未占用的输出目录，不会替换已有整局结果。
 
 ```powershell

@@ -5,14 +5,22 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 from build import ROOT, digest
 
-SCENARIOS = [r["id"] for r in json.loads(
-    (ROOT / "official/scenarios/suite.json").read_text("utf-8"))["scenarios"]]
 MODES = ("team", "http", "adaptive", "coordinated", "greedy", "naive", "idle")
+
+
+def suite_scenarios(official):
+    suite = json.loads((official / "scenarios/suite.json").read_text("utf-8"))
+    names = [r["id"] for r in suite["scenarios"]]
+    if (not names or any(not isinstance(s, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", s)
+                         for s in names) or len(names) != len({s.casefold() for s in names})):
+        raise ValueError("invalid or duplicate scenario ID")
+    return names
 
 
 def stage(source, folder, mode):
@@ -69,9 +77,9 @@ def participant_args(mode, manifest):
     return ["--mode", mode]
 
 
-def run_match(root, mode, seed, scenario, manifest, max_ticks, replay):
+def run_match(root, mode, seed, scenario, manifest, max_ticks, replay, official=ROOT / "official"):
     destination = root / mode / str(seed) / scenario
-    cmd = [sys.executable, "-B", str(ROOT / "official/run.py"), "evaluate", "--scenario", scenario,
+    cmd = [sys.executable, "-B", str(official / "run.py"), "evaluate", "--scenario", scenario,
            "--seed", str(seed), "--output", str(destination)]
     cmd += participant_args(mode, manifest)
     if max_ticks:
@@ -108,15 +116,24 @@ def run_match(root, mode, seed, scenario, manifest, max_ticks, replay):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--official", type=Path, default=ROOT / "official",
+                        help="trusted unmodified checkout of the official competition demo")
     parser.add_argument("--source", type=Path, default=ROOT / "release/cpu_agent")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--mode", choices=MODES, nargs="+", default=["http"])
     parser.add_argument("--seed", type=int, nargs="+", default=[2026122901])
-    parser.add_argument("--scenario", choices=SCENARIOS, nargs="+", default=SCENARIOS)
+    parser.add_argument("--scenario", nargs="+", help="scenario IDs from the chosen suite")
     parser.add_argument("--jobs", choices=(1, 2), type=int, default=1)
     parser.add_argument("--max-ticks", type=int)
     parser.add_argument("--replay", action="store_true")
     args = parser.parse_args()
+    args.official = args.official.resolve()
+    available = suite_scenarios(args.official)
+    args.scenario = args.scenario or available
+    if not set(args.scenario) <= set(available):
+        parser.error("unknown scenario in selected suite")
+    if not (args.official / "run.py").is_file():
+        parser.error("missing official run.py")
     if args.max_ticks is not None and args.max_ticks < 1:
         parser.error("--max-ticks must be positive")
     if any(len(set(a)) != len(a) for a in (args.seed, args.scenario, args.mode)):
@@ -128,6 +145,8 @@ def main():
                  for mode in args.mode if mode in ("team", "http")}
     meta = {"modes": args.mode, "seeds": args.seed, "scenarios": args.scenario,
             "max_ticks": args.max_ticks, "jobs": args.jobs, "replay": args.replay,
+            "suite_sha256": digest((args.official / "scenarios/suite.json").read_bytes()),
+            "runner_sha256": digest((args.official / "run.py").read_bytes()),
             "source_manifest_sha256": (digest((args.source / "SHA256SUMS").read_bytes())
                                        if manifests else None)}
     (root / "plan.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -136,7 +155,8 @@ def main():
 
     def run(item):
         mode, seed, scenario = item
-        return run_match(root, mode, seed, scenario, manifests.get(mode), args.max_ticks, args.replay)
+        return run_match(root, mode, seed, scenario, manifests.get(mode), args.max_ticks, args.replay,
+                         official=args.official)
 
     failed = False
     with ThreadPoolExecutor(args.jobs) as pool, (root / "summary.jsonl").open("w", encoding="utf-8") as file:

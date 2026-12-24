@@ -62,11 +62,17 @@ python -E -S -B tools/check_pack.py
 | [整局 HTTP 回放](tools/http_replay.py) | 单个服务进程逐局核对公开请求、回复和结束通知。Linux 可限定进程使用的逻辑 CPU 数 |
 | [复现指南](docs/reproduce.md) · [验收说明](docs/review.md) | 分组比较、超时复核、逐拍校验和报告解读 |
 
-构建成功后，可在虚拟环境中用下面的命令检查六个公开场景的前 60 步。要跑完整场景，去掉 `--max-ticks 60`。完整一轮可能持续数小时。
+构建成功后，用下面的命令检查固定参考版六个公开场景的前 60 步。要跑完整场景，去掉 `--max-ticks 60`。完整一轮可能持续数小时。
 
 ```sh
 python -X utf8 -B tools/bench.py --mode http --max-ticks 60 --seed 2026122902
 ```
+
+## 12 月 24 日更新
+
+组委会的[九场景版本](https://github.com/yijingbei/demo-of-Yijingbei-Competition-/tree/7151075cd61d047b7a528d47d562cb4dd841d527)新增 IE-02、IE-03 和 IE-S1。按[验证指南](docs/reproduce.md)在另一目录签出新版，通过 `tools/bench.py --official` 选择该目录。用 `tools/suite_report.py` 单独核对新版结果，保留原有对照。
+
+按[线上 HTTP 约定](https://github.com/yijingbei/demo-of-Yijingbei-Competition-/blob/7151075cd61d047b7a528d47d562cb4dd841d527/docs/participant-guide.md)，成功的 `/reset` 和 `/act` 只返回 `protocol` 和 `batch`。请检查代理或中间件是否额外添加了 `usage`、`debug` 等字段。即使响应的 HTTP 状态码为 200，多余的字段仍会导致联调失败。
 
 ## 公开范围
 

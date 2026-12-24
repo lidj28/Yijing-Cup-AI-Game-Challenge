@@ -13,6 +13,29 @@ from build import build
 
 
 class BenchmarkTest(unittest.TestCase):
+    def test_new_suite_can_be_selected_without_replacing_the_reference_checkout(self):
+        import bench
+        self.assertTrue(hasattr(bench, "suite_scenarios"))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            suite = folder / "scenarios/suite.json"
+            suite.parent.mkdir()
+            def write(names):
+                suite.write_text(json.dumps({"scenarios": [{"id": s} for s in names]}), encoding="utf-8")
+            write(["IE-01", "IE-S1-FEINT"])
+            self.assertEqual(bench.suite_scenarios(folder), ["IE-01", "IE-S1-FEINT"])
+            group = folder / "trial"
+            cli = [sys.executable, "-B", str(ROOT / "tools/bench.py"), "--official", str(folder),
+                   "--output", str(group), "--scenario", "IE-05"]
+            check = subprocess.run(cli, capture_output=True, timeout=10)
+            self.assertNotEqual(check.returncode, 0)
+            self.assertIn(b"unknown scenario", check.stderr)
+            self.assertFalse(group.exists())
+            for names in ([], ["IE-S1", "IE-S1"], ["../unexpected"], ["bad/name"], ["bad\\name"]):
+                write(names)
+                with self.assertRaises(ValueError):
+                    bench.suite_scenarios(folder)
+
     def setUp(self):
         self.assertTrue((ROOT / "tools/bench.py").is_file(), "need the offline benchmark runner")
 
