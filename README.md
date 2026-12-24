@@ -59,6 +59,7 @@ python -E -S -B tools/check_pack.py
 | [player/serve_agent.py](player/serve_agent.py) | 提供 `GET /healthz` 和 `POST /reset`、`/act`、`/close`，默认仅监听本机 |
 | [本地仿真](tools/bench.py) | 使用原版离线裁判，分别检查本地 HTTP、JSONL 和参考策略 |
 | [连续服务测试](tools/soak.py) | 通过回环地址验证独立进程的并发、重试和会话清理 |
+| [整局 HTTP 回放](tools/http_replay.py) | 单个服务进程逐局核对公开请求、回复和结束通知。Linux 可限定进程使用的逻辑 CPU 数 |
 | [复现指南](docs/reproduce.md) · [验收说明](docs/review.md) | 分组比较、超时复核、逐拍校验和报告解读 |
 
 构建成功后，可在虚拟环境中用下面的命令检查六个公开场景的前 60 步。要跑完整场景，去掉 `--max-ticks 60`。完整一轮可能持续数小时。

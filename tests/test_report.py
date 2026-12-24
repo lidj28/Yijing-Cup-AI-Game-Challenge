@@ -305,6 +305,22 @@ class ReportTest(unittest.TestCase):
             self.assertIn("建连超时", report.rehearsal_note(out))
             self.assertIn(failure.name, report.rehearsal_note(out))
 
+    def test_http_replay_matches_the_final_game_set_and_cannot_replace_a_score(self):
+        import report
+        self.assertTrue(hasattr(report, "validate_http_replay"))
+        game = dict(scenario="a", seed=1, result_sha256="file", http={"decisions": 4})
+        item = dict(scenario="a", seed=1, result_sha256="file", requests=4,
+                    matched=3, roundoff_only=1, max_payload_delta=1e-13, max_ms=18.1, p95_ms=15.0)
+        doc = dict(status="ok", archive_sha256="zip", scope="loopback", processes=1,
+                   closed=1, warnings=0, games=[item])
+        self.assertEqual(report.validate_http_replay(doc, [game], "zip"), (3, 1))
+        for change in (dict(closed=0), dict(archive_sha256="other"), dict(games=[]),
+                       dict(games=[dict(item, utility=1)]), dict(games=[dict(item, seed=2)]),
+                       dict(games=[dict(item, requests=3)]), dict(games=[dict(item, result_sha256="x")]),
+                       dict(games=[dict(item, max_payload_delta=1e-3)]), dict(status="failed")):
+            with self.assertRaises(ValueError):
+                report.validate_http_replay(dict(doc, **change), [game], "zip")
+
 
 if __name__ == "__main__":
     unittest.main()

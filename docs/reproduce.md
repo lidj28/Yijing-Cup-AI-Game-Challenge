@@ -47,6 +47,14 @@ python3 -E -S -B tools/replay_check.py .runtime/reproduce/reference/adaptive --o
 python3 -E -S -B tools/soak.py --rounds 50 --output results/reproduce/soak-linux.json
 ```
 
+完整新种子对局全部结算后，还可在 Linux 运行以下独立验证。使用同一份 CPU 压缩包启动一个服务进程，对所有已结算组合依次回放。工具会先复核提交文件与原始日志，仅把每拍选手可见的请求发给本机服务。对局之间发送关局和探活请求，出现非浮点差异或服务警告将中止。文件保存在本地，完成后重新运行 `report.py` 更新汇总。
+
+```sh
+python3 -E -S -B tools/http_replay.py --cpus 2 --data .runtime/reproduce --output results/reproduce/http-replay.json
+```
+
+`--cpus 2` 只限制本次进程及其子进程可用的逻辑 CPU，并不模拟 Delta 的内存限制或公网线路。其他系统可省略该选项。若使用 Windows 子系统，先切换到与原评测完全相同的工作目录。
+
 `--allow-roundoff` 仅接受动作载荷中角度、速度和高度的浮点数值偏差，绝对差必须小于或等于 1e-9。严格匹配计数保持原值。任何对象、顺序、类型、整数或其他字段变化都将判为不同。固定输入回放不会重新推进仿真。
 
 在 Windows 上复测持续服务，可在空闲时运行下列命令。该程序从解压包单独启动一个进程，交替处理两份带不同会话编号的样例，全部请求通过本机回环地址。每轮都会检查存活状态。测试客户端使用 10 秒连接和读写超时，任何超时都会导致检查失败。

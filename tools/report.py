@@ -167,7 +167,7 @@ def verify_submission(run_dir, release, rows):
     spec = read_json(folder / "submission.json")
     checksum = digest(json.dumps(spec, sort_keys=True, separators=(",", ":")).encode())
     if (spec.get("resource_group") != "cpu" or spec.get("protocol") != "openmd-competition@0.1"
-            or Path(spec["entrypoint"][-1]).name != "loopback.py"
+            or spec["entrypoint"][-1].replace("\\", "/").rsplit("/", 1)[-1] != "loopback.py"
             or any(r["submission_sha256"] != checksum for r in rows)):
         raise ValueError("actual submission differs from the HTTP test manifest")
     source = release / "cpu_agent"
@@ -350,6 +350,39 @@ def rehearsal_note(out):
     return note
 
 
+def deployment_runs(data, release, manifest, partial=False):
+    attempts, submission_ids = {}, {}
+    for folder in [data / "holdout", *sorted(data.glob("holdout-retry-*"))]:
+        if not folder.is_dir():
+            continue
+        items = read_http(folder, manifest, None, allow_partial=partial, record_timeouts=True)
+        for item in items:
+            item["run_folder"] = folder.name
+        submission_ids[folder.name] = verify_submission(folder, release, items)
+        attempts[folder.name] = items
+    return attempts, submission_ids, merge_attempts(attempts, partial)
+
+
+def validate_http_replay(document, fresh, archive):
+    if (document.get("status") != "ok" or document["archive_sha256"] != archive
+            or document["scope"] != "loopback" or document["processes"] != 1
+            or document["closed"] != len(fresh) or document["warnings"]):
+        raise ValueError("invalid HTTP replay evidence")
+    ref = index(fresh)
+    games = index(document["games"])
+    if not games or games.keys() != ref.keys():
+        raise ValueError("HTTP replay games differ")
+    for key, row in games.items():
+        if ("utility" in row or row["result_sha256"] != ref[key]["result_sha256"]
+                or row["requests"] != ref[key]["http"]["decisions"]
+                or row["matched"] + row["roundoff_only"] != row["requests"]
+                or min(row["matched"], row["roundoff_only"]) < 0
+                or not 0 <= row["max_payload_delta"] <= 1e-9
+                or not 0 <= row["p95_ms"] <= row["max_ms"] < 30000):
+            raise ValueError("HTTP replay difference or unverified timing")
+    return sum(r["matched"] for r in games.values()), sum(r["roundoff_only"] for r in games.values())
+
+
 def build_report(data, out, release, partial=False):
     tests = read_json(out / "pack-check.json")
     archive, manifest = release_evidence(release, tests)
@@ -375,15 +408,8 @@ def build_report(data, out, release, partial=False):
         raise ValueError("replay check failed or missing")
     smoke = read_http(data / "smoke-rc1", manifest, 60)
     smoke_id = verify_submission(data / "smoke-rc1", release, smoke)
-    attempts, submission_ids = {}, {}
-    for folder in [data / "holdout", *sorted(data.glob("holdout-retry-*"))]:
-        if not folder.is_dir():
-            continue
-        items = read_http(folder, manifest, None, allow_partial=partial, record_timeouts=True)
-        submission_ids[folder.name] = verify_submission(folder, release, items)
-        attempts[folder.name] = items
+    attempts, submission_ids, fresh = deployment_runs(data, release, manifest, partial)
     initial = attempts["holdout"]
-    fresh = merge_attempts(attempts, partial)
     failures = [r for group in attempts.values() for r in group if r["status"] != "completed"]
     plan = read_json(data / "holdout/plan.json")
     scenes, seeds = plan["scenarios"], plan["seeds"]
@@ -438,6 +464,22 @@ def build_report(data, out, release, partial=False):
                   "不含 Delta 公网延迟。回合结算阶段可能停止请求，因此决策次数可以少于总步数。", ""])
     if failures:
         lines.extend(interruption_notes(out, failures, fresh, archive))
+    if (out / "http-replay.json").is_file():
+        replay = read_json(out / "http-replay.json")
+        exact, floating = validate_http_replay(replay, fresh, archive)
+        cpus = replay.get("cpu_affinity_count")
+        environment = f"{replay['platform']} · Python {replay['python']}"
+        if cpus:
+            environment += f" · 进程可用 {cpus} 个逻辑 CPU"
+        high = max(g["max_ms"] for g in replay["games"])
+        delta = max(g["max_payload_delta"] for g in replay["games"])
+        lines.extend(["## 同一服务进程的完整 HTTP 回放", "", environment, "",
+                      f"同一份 CPU 压缩包解压后用单个服务进程连续处理 {len(fresh)} 局，"
+                      f"收到 {replay['closed']} 次关局确认。共 {exact + floating:,} 次回复，"
+                      f"{exact:,} 次逐字段相同，{floating:,} 次仅为连续数值末位差异，"
+                      f"最大绝对差 {delta:.3g}。最长本机往返 {high:.2f} 毫秒。", "",
+                      "本次使用已记录的选手请求，按顺序重放每局并在局间清理状态。"
+                      "不重新推进仿真，也不产生新成绩。[逐局 HTTP 复核](http-replay.json)", ""])
     if control:
         deployed = index(fresh)
         paired = [deployed[key] for key in index(control)]

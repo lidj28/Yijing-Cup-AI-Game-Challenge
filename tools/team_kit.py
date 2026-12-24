@@ -9,7 +9,7 @@ README.md .gitignore .gitattributes
 docs/deploy.md docs/reproduce.md docs/review.md
 player/arena.py player/serve_agent.py player/selftest.py
 tools/build.py tools/team_kit.py tools/bench.py tools/check_pack.py tools/loopback.py tools/prepare_fixture.py
-tools/replay_check.py tools/report.py tools/reference.sha256 tools/soak.py tools/timeout_probe.py tools/local_connect.py
+tools/replay_check.py tools/report.py tools/reference.sha256 tools/soak.py tools/timeout_probe.py tools/local_connect.py tools/http_replay.py
 tests/test_player.py tests/test_http.py tests/test_bench.py tests/test_release.py tests/test_prepare_fixture.py
 tests/test_replay.py tests/test_report.py tests/test_kit.py tests/test_soak.py tests/fixtures/ie01.json.gz
 """.split()
@@ -28,7 +28,7 @@ def create_kit(root, name="yijingbei-dev.zip", *, with_results=True):
             files.extend(["results/pack-linux.json", "results/linux-differences.jsonl"])
         for report in ("extra-ie01.csv", "soak-linux.json", "soak-windows.json",
                        "timeout-windows.jsonl", "timeout-linux.jsonl",
-                       "soak-windows-failed.json", "soak-recovery.json"):
+                       "soak-windows-failed.json", "soak-recovery.json", "http-replay.json"):
             if (root / "results" / report).is_file():
                 files.append("results/" + report)
     target = root / "release" / name

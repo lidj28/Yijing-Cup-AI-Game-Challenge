@@ -43,6 +43,26 @@ class ReplayTest(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertIsNone(result["first_difference"])
 
+    def test_one_real_http_process_replays_multiple_games_and_stops_on_changed_output(self):
+        self.assertTrue((ROOT / "tools/http_replay.py").is_file())
+        from http_replay import replay_game
+        from soak import service
+        path = self.write_trace()
+        log = self.folder / "service.log"
+        with service(self.folder / "cpu_agent", log) as port:
+            for _ in range(2):
+                evidence = replay_game(path, port)
+                self.assertEqual(evidence["requests"], 3)
+                self.assertEqual(evidence["matched"], 3)
+                self.assertEqual(evidence["roundoff_only"], 0)
+                self.assertNotIn("utility", evidence)
+                self.assertNotIn("request", evidence)
+                self.assertGreater(evidence["max_ms"], 0)
+            self.packets[1]["response"] = None
+            with self.assertRaisesRegex(ValueError, "different reply"):
+                replay_game(self.write_trace(), port)
+        self.assertEqual(log.read_text("utf-8").count("INFO close "), 2)
+
     def test_mismatched_response_is_not_a_new_game_score(self):
         from replay_check import verify
         self.packets[1]["response"] = None
